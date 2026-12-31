@@ -1,0 +1,76 @@
+name: Release the Windows app
+run-name: Release ${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: New version number, higher than the last one (like 1.0.1)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Set the version
+        working-directory: app
+        env: { VERSION: '${{ inputs.version }}' }
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Use a version like 1.0.1"; exit 1; }
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+      - run: sudo apt-get update && sudo apt-get install -y nsis
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with: { name: installer, path: dist/Node-SMS-Setup.exe, compression-level: 0 }
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: Check how the app behaves on Windows
+        shell: bash
+        run: npm test 2>&1 | tee result.txt; grep -q "ALL PASSED" result.txt
+      - uses: actions/download-artifact@v4
+        with: { name: installer }
+      - name: Check that it installs, starts and uninstalls
+        shell: pwsh
+        run: |
+          Start-Process "Node-SMS-Setup.exe" -ArgumentList "/S" -Wait
+          $folder = "$env:LOCALAPPDATA\Programs\Node SMS"
+          $settings = "$env:APPDATA\Node SMS\settings.json"
+          $app = Start-Process "$folder\Node SMS.exe" -PassThru
+          for ($i = 0; $i -lt 30 -and -not (Test-Path $settings); $i++) { Start-Sleep 1 }
+          Start-Sleep 5
+          if ($app.HasExited -or -not (Test-Path $settings)) { Write-Output "::error::The app did not start"; exit 1 }
+          Start-Process "$folder\Uninstall.exe" -ArgumentList "/S" -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path "$folder\Node SMS.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$folder\Node SMS.exe") { Write-Output "::error::The app is still there"; exit 1 }
+          if (-not (Test-Path $settings)) { Write-Output "::error::Uninstalling removed the logins without asking"; exit 1 }
+          Write-Output "Installed, started and removed."
+
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: installer }
+      - name: Publish the file that just passed
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}', VERSION: '${{ inputs.version }}' }
+        run: gh release create "v$VERSION" --target "$GITHUB_SHA" --latest --title "Node SMS $VERSION" --generate-notes Node-SMS-Setup.exe

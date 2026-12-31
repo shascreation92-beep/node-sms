@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'">
+<title>Node SMS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="side glass">
+  <div class="brand"><span class="logo"><img src="mark.png" alt=""></span><b class="fade">Node SMS</b></div>
+  <div class="group fade">Accounts</div>
+  <nav class="list" aria-label="Accounts"><div class="highlight" aria-hidden="true"></div></nav>
+  <button class="item small" id="add"></button>
+  <button class="item small bottom" id="settings"></button>
+</aside>
+<main>
+  <header>
+    <h1 id="title"></h1>
+    <div class="pager" id="pager" hidden><button class="icon glass" id="prev" aria-label="Previous accounts"></button><span id="range"></span><button class="icon glass" id="next" aria-label="Next accounts"></button></div>
+    <div class="seg glass" role="group" aria-label="View"><span class="seg-highlight" aria-hidden="true"></span><button id="one"></button><button id="all"></button></div>
+    <button class="icon glass" id="theme"></button>
+    <button class="icon glass" id="mute"></button>
+  </header>
+  <section class="panels" id="panels"></section>
+  <section class="settings" id="settings-page" hidden></section>
+</main>
+<dialog id="add-dialog" aria-labelledby="add-title">
+  <form method="dialog">
+    <h2 id="add-title">Add account</h2>
+    <p class="muted">It gets its own login, separate from your other accounts.</p>
+    <label>Name<input id="add-name" maxlength="30" autocomplete="off" required></label>
+    <label>Label (optional)<input id="add-label" maxlength="20" autocomplete="off" placeholder="Work"></label>
+    <div class="field">Color<div class="swatches" id="add-tones"></div></div>
+    <div class="actions"><button type="button" class="button" id="add-cancel">Cancel</button><button class="button primary" value="ok">Add account</button></div>
+  </form>
+</dialog>
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p class="muted" id="confirm-text"></p>
+    <div class="actions"><button class="button" value="cancel" autofocus>Cancel</button><button class="button danger" value="ok" id="confirm-ok"></button></div>
+  </form>
+</dialog>
+<script src="icons.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
