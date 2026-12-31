@@ -1,7 +1,7 @@
 {
   "name": "node-sms",
   "productName": "Node SMS",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Use several Facebook Messenger accounts in one window, each with its own login.",
   "author": "Worknode",
   "license": "UNLICENSED",
