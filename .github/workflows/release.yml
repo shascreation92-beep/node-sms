@@ -57,7 +57,9 @@ jobs:
           for ($i = 0; $i -lt 30 -and -not (Test-Path $settings); $i++) { Start-Sleep 1 }
           Start-Sleep 5
           if ($app.HasExited -or -not (Test-Path $settings)) { Write-Output "::error::The app did not start"; exit 1 }
-          $id = (Get-StartApps | Where-Object Name -eq "Node SMS").AppID
+          $menu = (New-Object -ComObject Shell.Application).Namespace("$env:APPDATA\Microsoft\Windows\Start Menu\Programs")
+          $id = $menu.ParseName("Node SMS.lnk").ExtendedProperty("System.AppUserModel.ID")
+          Write-Output "Notification id: $id"
           if ($id -ne "live.worknode.nodesms") { Write-Output "::error::Windows does not know the app for notifications: $id"; exit 1 }
           Start-Process "$folder\Uninstall.exe" -ArgumentList "/S" -Wait
           for ($i = 0; $i -lt 60 -and (Test-Path "$folder\Node SMS.exe"); $i++) { Start-Sleep 1 }
