@@ -1,5 +1,6 @@
 'use strict';
 const HOME = 'https://www.facebook.com/messages/';
+const CHAT_PATH = /^\/messages\/(?:e2ee\/)?t\/[\w.-]+\/?$/;
 const TRUSTED = ['facebook.com', 'messenger.com', 'meta.com', 'fbsbx.com'];
 
 function parse(url) {
@@ -22,4 +23,4 @@ function externalTarget(url) {
 /** Facebook wraps outside links as l.facebook.com/l.php?u=... */
 const isWrappedLink = (url) => isFacebook(url) && /^lm?\./.test(parse(url).hostname);
 
-module.exports = { HOME, isFacebook, isWrappedLink, externalTarget };
+module.exports = { HOME, CHAT_PATH, isFacebook, isWrappedLink, externalTarget };

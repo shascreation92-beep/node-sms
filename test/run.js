@@ -6,7 +6,8 @@ const out = path.join(__dirname, 'out'); fs.rmSync(out, { recursive: true, force
 app.setPath('userData', path.join(out, 'data'));
 let offline = false; const opened = [], notes = [];
 shell.openExternal = async (u) => { opened.push(u); };
-Notification.prototype.show = function () { notes.push(this.title + ': ' + this.body); };
+const realShow = Notification.prototype.show, shown = [];
+Notification.prototype.show = function () { notes.push(this.title + ': ' + this.body); shown.push(this); };
 const orig = session.fromPartition.bind(session), seen = new Set();
 session.fromPartition = (p) => { const s = orig(p); if (!seen.has(p)) { seen.add(p); s.protocol.handle('https', () => offline ? Response.error() : new Response(fs.readFileSync(path.join(__dirname, 'mock.html')), { headers: { 'content-type': 'text/html' } })); } return s; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -31,8 +32,15 @@ app.whenReady().then(async () => {
   let s = await st(); ok('logins are separate', s.runtime[s.accounts[0].id].signedIn && !s.runtime[s.accounts[1].id].signedIn);
   await A.executeJavaScript('localStorage.x="A"'); ok('page storage is separate', await B.executeJavaScript('localStorage.x===undefined'));
   await B.executeJavaScript('document.title="Messenger x"'); await sleep(4400);
-  await B.executeJavaScript('document.title="(2) Messenger"'); await sleep(500);
+  await B.executeJavaScript('document.title="(2) Messenger"'); await sleep(4500);
   s = await st(); ok('unread count and notification', s.runtime[s.accounts[1].id].unread === 2 && notes.some((n) => /Account 2: 2 unread/.test(n)));
+  const unread = (n) => B.executeJavaScript(`document.querySelectorAll('#chats a')[1].lastElementChild.style.fontWeight=700;document.title="(${n}) Messenger"`);
+  await unread(3); await sleep(1600);
+  ok('notification names the chat', notes.at(-1) === 'Harbour Studio: New message in Account 2');
+  shown.at(-1).emit('click', {}); await sleep(1500); s = await st();
+  ok('clicking it opens that chat', new URL(B.getURL()).pathname === '/messages/e2ee/t/222/' && s.activeId === s.accounts[1].id && vis()[0].webContents === B);
+  shown[0].emit('click', {}); await sleep(600); ok('without a chat it opens only the account', new URL(B.getURL()).pathname === '/messages/e2ee/t/222/');
+  await js("document.querySelectorAll('.list .item')[0].click()"); await sleep(400); await B.executeJavaScript('document.title="(2) Messenger"'); await sleep(300);
   await B.executeJavaScript('document.title="Ali messaged you"'); await sleep(1500); s = await st(); ok('flashing title keeps count', s.runtime[s.accounts[1].id].unread === 2);
   ok('pages load at a real size', await B.executeJavaScript('innerWidth') > 900); shot('1-one');
 
@@ -59,6 +67,16 @@ app.whenReady().then(async () => {
   offline = true; await js(`inbox.reload(${JSON.stringify(s.activeId)})`); await sleep(900); s = await st(); ok('offline message', s.runtime[s.activeId].status === 'error'); shot('7-offline'); offline = false;
   await js('document.querySelector(".problem button").click()'); await sleep(900); ok('try again recovers', vis().length === 1);
   await js(`document.getElementById("one").click()`); win.setBounds({ x: 0, y: 0, width: 940, height: 600 }); await sleep(700); const slot = await js('(r=>[r.x,r.y,r.width,r.height].map(Math.round))(document.querySelector(".slot").getBoundingClientRect())'); const b = vis()[0].getBounds(); ok('page follows window size', [b.x, b.y, b.width, b.height].join() === slot.join()); shot('8-small');
+  if (process.platform === 'win32') {
+    require('../app/src/windows').enableNotifications('Node SMS Test');
+    await sleep(3000);
+    const result = await new Promise((done) => {
+      const note = new Notification({ title: 'Test', body: 'Test' });
+      note.on('show', () => done('shown')); note.on('failed', (_e, why) => done('failed ' + why)); setTimeout(() => done('no answer'), 15000);
+      realShow.call(note);
+    });
+    ok('Windows shows a real notification: ' + result, result === 'shown');
+  }
   win.close(); await sleep(300); ok('close keeps running', !win.isDestroyed() && !win.isVisible());
   ok('no interface errors: ' + errors.join('|'), errors.length === 0);
   console.log('ALL PASSED'); app.exit(0);

@@ -1,8 +1,9 @@
 'use strict';
 const path = require('path');
-const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, nativeTheme, screen } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, screen } = require('electron');
 const { Store, TONES, MAX_ACCOUNTS } = require('./store');
-const { Accounts } = require('./accounts');
+const { Accounts, notify } = require('./accounts');
+const { enableNotifications } = require('./windows');
 
 const ICON = path.join(__dirname, '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 const SHELL = path.join(__dirname, '..', 'ui', 'index.html');
@@ -43,12 +44,16 @@ function handleShortcut(input) {
   return false;
 }
 
-function notifyUnread(id, count) {
+function notifyUnread(id, count, chat) {
   const account = store.account(id);
   if (!account || !account.notify || store.state.muted || accounts.isVisible(id)) return;
-  const note = new Notification({ title: account.name, body: count === 1 ? '1 unread message' : `${count} unread messages`, icon: ICON });
-  note.on('click', () => openAccount(id));
-  note.show();
+  const text = chat && chat.name
+    ? { title: chat.name, body: `New message in ${account.name}` }
+    : { title: account.name, body: count === 1 ? '1 unread message' : `${count} unread messages` };
+  notify({ ...text, icon: ICON }, () => {
+    openAccount(id);
+    if (chat) accounts.openChat(id, chat.path);
+  });
 }
 
 function applyTheme() {
@@ -91,7 +96,7 @@ function createWindow() {
     win.hide();
     if (!store.state.trayHintShown) {
       store.updateSettings({ trayHintShown: true });
-      new Notification({ title: 'Still running', body: 'Node SMS is near the clock. Right-click its icon to quit.', icon: ICON }).show();
+      notify({ title: 'Still running', body: 'Node SMS is near the clock. Right-click its icon to quit.', icon: ICON });
     }
   });
   win.on('closed', () => { quitting = true; app.quit(); });
@@ -153,7 +158,7 @@ function wireMessages() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.setAppUserModelId('live.worknode.nodesms');
+  if (app.isPackaged) enableNotifications();
   app.on('second-instance', () => { if (win) showWindow(); });
   app.on('before-quit', () => { quitting = true; });
   app.on('window-all-closed', () => app.quit());

@@ -1,11 +1,23 @@
 'use strict';
 const path = require('path');
 const { app, WebContentsView, Menu, Notification, clipboard, session, shell } = require('electron');
-const { HOME, isFacebook, isWrappedLink, externalTarget } = require('./links');
+const { HOME, CHAT_PATH, isFacebook, isWrappedLink, externalTarget } = require('./links');
 
 const CALL_PERMISSIONS = ['media', 'speaker-selection'];
 const BASIC_PERMISSIONS = ['fullscreen', 'clipboard-sanitized-write'];
 const NARROW = 700;
+// The chat list can update a moment after the unread count, so it is read twice at most.
+const CHAT_WAITS = [800, 1500];
+
+// Windows drops a notification's click if the app no longer holds on to it.
+const kept = [];
+function notify(options, onClick) {
+  const note = new Notification(options);
+  if (onClick) note.on('click', onClick);
+  kept.push(note);
+  if (kept.length > 50) kept.shift();
+  note.show();
+}
 
 const openOutside = (url) => {
   const target = externalTarget(url);
@@ -44,7 +56,7 @@ class Accounts {
     view.setBorderRadius(15);
     view.setBounds({ x: 0, y: 0, width: 1200, height: 760 });
     view.setVisible(false);
-    const item = { view, status: 'loading', unread: 0, signedIn: false, counted: false, clearTimer: null };
+    const item = { view, status: 'loading', unread: 0, signedIn: false, counted: false, clearTimer: null, findTimer: null, onChat: null };
     this.items.set(id, item);
     this.window.contentView.addChildView(view);
     this.wirePage(id, item, view.webContents);
@@ -65,9 +77,7 @@ class Accounts {
       download.once('done', (_event, result) => {
         if (result === 'cancelled') return;
         const ok = result === 'completed';
-        const note = new Notification({ title: ok ? 'File saved' : 'Download failed', body: download.getFilename() });
-        if (ok) note.on('click', () => shell.showItemInFolder(download.getSavePath()));
-        note.show();
+        notify({ title: ok ? 'File saved' : 'Download failed', body: download.getFilename() }, ok && (() => shell.showItemInFolder(download.getSavePath())));
       });
     });
   }
@@ -123,6 +133,10 @@ class Accounts {
     });
     wc.on('render-process-gone', (_e, details) => { if (details.reason !== 'clean-exit') this.setStatus(id, 'error'); });
     wc.on('before-input-event', (event, input) => { if (this.onShortcut(input)) event.preventDefault(); });
+    wc.ipc.on('page:unread', (_e, chat) => {
+      const valid = chat && CHAT_PATH.test(chat.path);
+      if (item.onChat) item.onChat(valid ? { path: chat.path, name: String(chat.name || '') } : null);
+    });
     wc.ipc.on('page:drag', (_e, active) => this.onDrag(id, active === true));
   }
 
@@ -157,7 +171,33 @@ class Accounts {
     item.unread = count;
     item.counted = true;
     if (changed) this.onChange();
-    if (increased) this.onUnread(id, count);
+    if (increased) this.announce(id, count);
+  }
+
+  /** Looks up which chat is unread, then reports it. Without an answer it still reports the count. */
+  announce(id, count, attempt = 0) {
+    const item = this.items.get(id);
+    if (!item) return;
+    clearTimeout(item.findTimer);
+    item.onChat = null;
+    item.findTimer = setTimeout(() => {
+      const finish = (chat) => {
+        clearTimeout(item.findTimer);
+        item.onChat = null;
+        if (!chat && attempt + 1 < CHAT_WAITS.length) this.announce(id, count, attempt + 1);
+        else if (this.items.has(id)) this.onUnread(id, count, chat);
+      };
+      item.onChat = finish;
+      item.findTimer = setTimeout(() => finish(null), 1000);
+      item.view.webContents.send('page:find-unread');
+    }, CHAT_WAITS[attempt]);
+  }
+
+  openChat(id, chatPath) {
+    const item = this.items.get(id);
+    if (!item || !CHAT_PATH.test(chatPath)) return;
+    if (item.status === 'ready') item.view.webContents.send('page:open-chat', chatPath);
+    else this.load(id, new URL(chatPath, HOME).href);
   }
 
   setStatus(id, status) {
@@ -168,13 +208,13 @@ class Accounts {
     this.onChange();
   }
 
-  load(id) {
+  load(id, url = HOME) {
     const item = this.items.get(id);
     if (!item) return;
     item.counted = false;
     this.setStatus(id, 'loading');
     // Failures are reported through did-fail-load.
-    item.view.webContents.loadURL(HOME).catch(() => {});
+    item.view.webContents.loadURL(url).catch(() => {});
   }
 
   layout(list) {
@@ -225,6 +265,7 @@ class Accounts {
     const item = this.items.get(id);
     if (!item) return;
     clearTimeout(item.clearTimer);
+    clearTimeout(item.findTimer);
     this.items.delete(id);
     this.window.contentView.removeChildView(item.view);
     item.view.webContents.close();
@@ -232,4 +273,4 @@ class Accounts {
   }
 }
 
-module.exports = { Accounts };
+module.exports = { Accounts, notify };
